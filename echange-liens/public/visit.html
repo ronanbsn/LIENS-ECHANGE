@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Validation de visite</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 640px; margin: 24px auto; padding: 0 16px; background: #f5f7fa; color: #1f2937; text-align: center; }
+    .card { background: #fff; padding: 20px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+    .ad-box { background: #eef2ff; border: 1px dashed #6366f1; padding: 16px; border-radius: 8px; margin: 18px 0; color: #3730a3; }
+    .timer { font-size: 28px; font-weight: bold; margin: 14px 0; color: #2563eb; }
+    .captcha-box { margin: 16px 0; }
+    input { width: 120px; padding: 8px; font-size: 16px; text-align: center; border: 1px solid #cbd5e1; border-radius: 6px; }
+    button { background: #16a34a; color: #fff; border: none; padding: 12px 20px; border-radius: 6px; cursor: pointer; font-weight: bold; }
+    button:disabled { background: #9ca3af; cursor: not-allowed; }
+    a { display: inline-block; margin-top: 18px; color: #2563eb; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Visite en cours</h1>
+    <p id="statusText">Préparation de la visite...</p>
+
+    <div class="ad-box">
+      Emplacement réservé pour une bannière publicitaire
+    </div>
+
+    <div id="timer" class="timer">10s</div>
+
+    <div class="captcha-box">
+      <label id="captchaLabel" for="captchaInput">Captcha : ...</label><br /><br />
+      <input id="captchaInput" type="number" placeholder="Réponse" />
+    </div>
+
+    <button id="claimBtn" disabled>Récupérer +1 point</button>
+    <p id="resultMsg"></p>
+
+    <a href="/">← Retour à la liste des liens</a>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const linkId = params.get('id');
+    let visitToken = null;
+
+    async function initVisit() {
+      const statusText = document.getElementById('statusText');
+      if (!linkId) {
+        statusText.textContent = 'Aucun lien sélectionné.';
+        return;
+      }
+
+      const res = await fetch('/api/visit/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ linkId })
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        statusText.textContent = data.error;
+        return;
+      }
+
+      visitToken = data.token;
+      document.getElementById('captchaLabel').textContent = `Captcha : ${data.captchaQuestion}`;
+      window.open(data.url, '_blank', 'noopener,noreferrer');
+      statusText.textContent = 'Patiente 10 secondes et résous le captcha :';
+
+      let remaining = data.waitSeconds;
+      const timerEl = document.getElementById('timer');
+      const claimBtn = document.getElementById('claimBtn');
+      timerEl.textContent = `${remaining}s`;
+
+      const interval = setInterval(() => {
+        remaining -= 1;
+        if (remaining > 0) {
+          timerEl.textContent = `${remaining}s`;
+        } else {
+          clearInterval(interval);
+          timerEl.textContent = 'Prêt !';
+          claimBtn.disabled = false;
+        }
+      }, 1000);
+    }
+
+    document.getElementById('claimBtn').addEventListener('click', async () => {
+      const claimBtn = document.getElementById('claimBtn');
+      const resultMsg = document.getElementById('resultMsg');
+      const captchaAnswer = document.getElementById('captchaInput').value;
+      claimBtn.disabled = true;
+
+      const res = await fetch('/api/visit/claim', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: visitToken, captchaAnswer })
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        resultMsg.style.color = '#dc2626';
+        resultMsg.textContent = data.error;
+        claimBtn.disabled = false;
+        return;
+      }
+
+      resultMsg.style.color = '#16a34a';
+      resultMsg.textContent = `Bravo ! +${data.added} point ajouté. Nouveau solde : ${data.points} points.`;
+    });
+
+    initVisit();
+  </script>
+</body>
+</html>

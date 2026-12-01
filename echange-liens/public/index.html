@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Échange de liens</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 720px; margin: 24px auto; padding: 0 16px; background: #f5f7fa; color: #1f2937; }
+    .card { background: #fff; padding: 18px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 18px; }
+    .points { font-size: 24px; font-weight: bold; color: #2563eb; }
+    input { width: 100%; padding: 10px; margin: 8px 0 14px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; }
+    button { background: #2563eb; color: #fff; border: none; padding: 10px 16px; border-radius: 6px; cursor: pointer; font-weight: bold; margin-right: 8px; }
+    button.secondary { background: #64748b; }
+    .link-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid #e5e7eb; }
+    .link-item:last-child { border-bottom: none; }
+    .msg { margin-top: 10px; font-weight: bold; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div id="authCard" class="card">
+    <h1>Échange de liens</h1>
+    <p>Inscris-toi (5 points offerts) ou connecte-toi pour gérer tes liens et gagner des points.</p>
+    <label for="authUsername">Pseudo</label>
+    <input id="authUsername" type="text" placeholder="Ex: alex123" />
+    <label for="authPassword">Mot de passe</label>
+    <input id="authPassword" type="password" placeholder="4 caractères minimum" />
+    <button id="loginBtn" type="button">Se connecter</button>
+    <button id="registerBtn" type="button" class="secondary">Créer un compte</button>
+    <div id="authMsg" class="msg"></div>
+  </div>
+
+  <div id="appSection" class="hidden">
+    <div class="card">
+      <h1>Échange de liens</h1>
+      <p>Connecté en tant que <strong id="currentUser"></strong> — Points : <span id="points" class="points">0</span></p>
+      <button id="logoutBtn" type="button" class="secondary">Déconnexion</button>
+    </div>
+
+    <div class="card">
+      <h2>Ajouter un lien (coûte 2 points)</h2>
+      <form id="addLinkForm">
+        <label for="title">Titre du lien</label>
+        <input id="title" type="text" placeholder="Ex: Mon lien" required />
+
+        <label for="url">URL (https://...)</label>
+        <input id="url" type="url" placeholder="https://..." required />
+
+        <button type="submit">Publier le lien</button>
+      </form>
+      <div id="formMsg" class="msg"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Liens disponibles (+1 point par visite)</h2>
+    <div id="linksList">Chargement...</div>
+  </div>
+
+  <script>
+    async function loadDashboard() {
+      const res = await fetch('/api/dashboard');
+      const data = await res.json();
+
+      const authCard = document.getElementById('authCard');
+      const appSection = document.getElementById('appSection');
+
+      if (data.loggedIn) {
+        authCard.classList.add('hidden');
+        appSection.classList.remove('hidden');
+        document.getElementById('currentUser').textContent = data.username;
+        document.getElementById('points').textContent = data.points;
+      } else {
+        authCard.classList.remove('hidden');
+        appSection.classList.add('hidden');
+      }
+
+      const list = document.getElementById('linksList');
+      if (!data.links.length) {
+        list.textContent = 'Aucun lien disponible.';
+        return;
+      }
+
+      list.innerHTML = data.links.map((link) => `
+        <div class="link-item">
+          <div>
+            <strong>${escapeHtml(link.title)}</strong><br />
+            <small>${escapeHtml(link.url)}</small>
+          </div>
+          <a href="/visit.html?id=${encodeURIComponent(link.id)}">
+            <button type="button">Visiter (+${link.reward} pt)</button>
+          </a>
+        </div>
+      `).join('');
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, (m) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    async function handleAuth(endpoint) {
+      const username = document.getElementById('authUsername').value;
+      const password = document.getElementById('authPassword').value;
+      const msg = document.getElementById('authMsg');
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        msg.style.color = '#dc2626';
+        msg.textContent = data.error;
+        return;
+      }
+      msg.textContent = '';
+      loadDashboard();
+    }
+
+    document.getElementById('loginBtn').addEventListener('click', () => handleAuth('/api/login'));
+    document.getElementById('registerBtn').addEventListener('click', () => handleAuth('/api/register'));
+
+    document.getElementById('logoutBtn').addEventListener('click', async () => {
+      await fetch('/api/logout', { method: 'POST' });
+      loadDashboard();
+    });
+
+    document.getElementById('addLinkForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const title = document.getElementById('title').value;
+      const url = document.getElementById('url').value;
+      const msg = document.getElementById('formMsg');
+
+      const res = await fetch('/api/links', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, url })
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        msg.style.color = '#dc2626';
+        msg.textContent = data.error;
+        return;
+      }
+
+      msg.style.color = '#16a34a';
+      msg.textContent = 'Lien ajouté !';
+      document.getElementById('addLinkForm').reset();
+      loadDashboard();
+    });
+
+    loadDashboard();
+  </script>
+</body>
+</html>
